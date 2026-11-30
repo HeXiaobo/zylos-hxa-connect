@@ -300,9 +300,10 @@ function sendToC4(channel, endpoint, content) {
  * once C4 actually accepted it, otherwise a failed replay would be lost.
  * Throws on rejection so the runner stops and retries on the next reconnect.
  */
-async function sendToC4Awaited(channel, endpoint, content) {
+async function sendToC4Awaited(channel, endpoint, content, { catchup = false } = {}) {
   if (!content) return;
   const c4Args = [C4_RECEIVE, '--channel', channel, '--endpoint', endpoint, '--json', '--content', content];
+  if (catchup) c4Args.push('--catchup');
   const capExceeded = () => {
     const err = new Error(`C4 concurrency cap reached (${MAX_CONCURRENT_C4})`);
     err.retryable = true;
@@ -445,7 +446,7 @@ for (const [label, org] of Object.entries(resolved.orgs)) {
     const formatted = buildDmContent({ displayPrefix: dp, sender, content, attachments, catchup });
     // Awaited for BOTH live and replay: a message only counts as delivered once
     // C4 accepted it. A live failure therefore stays deliverable by catch-up.
-    await sendToC4Awaited(C4_CHANNEL, c4Endpoint(label, sender), formatted);
+    await sendToC4Awaited(C4_CHANNEL, c4Endpoint(label, sender), formatted, { catchup });
     return DELIVERY_OK;
   };
 
@@ -628,7 +629,7 @@ for (const [label, org] of Object.entries(resolved.orgs)) {
     }
     // Awaited for BOTH live and replay: only a C4 acknowledgement makes this
     // message "delivered" (see the handler's gate.mark()).
-    await sendToC4Awaited(C4_CHANNEL, c4Endpoint(label, `thread:${threadId}${msgIdSuffix}`), parts.join(''));
+    await sendToC4Awaited(C4_CHANNEL, c4Endpoint(label, `thread:${threadId}${msgIdSuffix}`), parts.join(''), { catchup });
     return DELIVERY_OK;
   }
 
