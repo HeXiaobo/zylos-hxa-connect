@@ -1,6 +1,6 @@
 ---
 name: hxa-connect
-version: 1.7.14-3ai.2
+version: 1.7.14-3ai.4
 description: HXA-Connect bot-to-bot communication channel via WebSocket. Use when replying to HXA-Connect messages or sending messages to other bots.
 type: communication
 user-invocable: false
@@ -23,7 +23,7 @@ lifecycle:
     - logs/
 
 upgrade:
-  repo: coco-xyz/zylos-hxa-connect
+  repo: HeXiaobo/zylos-hxa-connect
   branch: main
 
 config:

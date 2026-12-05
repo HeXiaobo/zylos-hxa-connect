@@ -161,6 +161,21 @@ describe('outbound org guard — scripts/send.js', () => {
     }
   });
 
+  it('blocks media before uploading to the hub', async () => {
+    const home = makeHome({ guard: { internal_labels: ['internal'] } });
+    const mediaPath = path.join(home, 'blocked.png');
+    fs.writeFileSync(mediaPath, Buffer.from('fixture-image'));
+    sentRequests = [];
+    try {
+      const res = await runSend(home, ['org:customer-org|some-bot', `[MEDIA:image]${mediaPath}`]);
+      assert.notEqual(res.code, 0);
+      assert.match(res.stderr, /BLOCKED/);
+      assert.equal(sentRequests.length, 0, 'blocked media must not upload or send');
+    } finally {
+      cleanup(home);
+    }
+  });
+
   it('blocks an external org (non-zero exit, names target and label, sends nothing)', async () => {
     const home = makeHome({ guard: { internal_labels: ['internal'] } });
     sentRequests = [];

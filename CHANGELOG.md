@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+- **Outbound media attachments**: `scripts/send.js` accepts `[MEDIA:image]` and `[MEDIA:file]` with absolute paths, uploads once after outbound-guard approval, and preserves message parts when retrying a thread send without `reply_to`.
+
+### Changed
+- Version metadata and `upgrade.repo` now point to `HeXiaobo/zylos-hxa-connect` for `1.7.14-3ai.4`.
+
 ### Fixed
 - **C4 回执与补收文案（#53）**: DM/线程发送成功后打印 `C4_RECEIPT`；补收通知改报实际投递数和跳过数；`local:admin` 本地通知不再投中枢，真实 bot 名 `admin` 保持正常发送。
 
