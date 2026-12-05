@@ -26,6 +26,7 @@ import {
 } from '../src/lib/outbound-guard.js';
 import { createReplyReceipt } from '../src/lib/c4-receipt.js';
 import { isLocalEndpoint } from '../src/lib/local-endpoint.js';
+import { MediaMessageError, deliverMessage, parseMediaMessage, uploadMedia } from '../src/lib/media-send.js';
 
 const receipts = createReplyReceipt({ token: process.env.ZYLOS_REPLY_RECEIPT_TOKEN || '' });
 
@@ -62,6 +63,19 @@ if (args.length < 2) {
 
 const rawEndpoint = args[0];
 const message = args.slice(1).join(' ');
+
+// Parse media before network work; malformed media must never fall back to text.
+let mediaRequest = null;
+try {
+  mediaRequest = parseMediaMessage(message);
+} catch (err) {
+  if (err instanceof MediaMessageError) {
+    console.error(`Error: ${redactSecrets(err.message)}`);
+    process.exit(1);
+  }
+  throw err;
+}
+const outboundContent = mediaRequest ? (mediaRequest.text || undefined) : message;
 
 // [SKIP] check helper — used by sendAsThread to filter smart-mode no-ops
 const isSkipResponse = /^\s*\[SKIP\]\s*$/i.test(message);
@@ -138,6 +152,18 @@ const client = new HxaConnectClient({
   ...(org.orgId && { orgId: org.orgId }),
 });
 
+// Upload only after outbound-guard allowed the route. This avoids uploading
+// files for a send that policy will block.
+let attachment = null;
+if (mediaRequest) {
+  try {
+    attachment = await uploadMedia(client, mediaRequest);
+  } catch (err) {
+    console.error(`Error: ${redactSecrets(err.message)}`);
+    process.exit(1);
+  }
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function sendAsThread(threadId) {
@@ -146,27 +172,24 @@ async function sendAsThread(threadId) {
     console.log(`[hxa-connect] [SKIP] response filtered — not sending to thread ${threadId}`);
     return;
   }
-  const opts = replyToId ? { reply_to: replyToId } : undefined;
-  let usedReplyTo = !!replyToId;
-  try {
-    const sent = await client.sendThreadMessage(threadId, message, opts);
-    receipts.note(sent);
-  } catch (err) {
-    // If reply_to fails (message deleted), retry without it
-    if (replyToId && (err?.status === 400 || err?.body?.code === 'NOT_FOUND')) {
-      console.warn(`[hxa-connect] reply_to ${replyToId} failed, sending without reply`);
-      receipts.note(await client.sendThreadMessage(threadId, message));
-      usedReplyTo = false;
-    } else {
-      throw err;
-    }
-  }
-  console.log(`Sent to thread ${threadId}${usedReplyTo ? ` (reply_to: ${replyToId})` : ''}: ${message.substring(0, 50)}...`);
+  const { usedReplyTo, result } = await deliverMessage(
+    client, { kind: 'thread', threadId }, outboundContent,
+    attachment ? attachment.parts : undefined, replyToId,
+  );
+  // Receipt belongs to successful delivery; deliverMessage has completed both
+  // the primary send and any reply_to fallback before returning.
+  receipts.note(result);
+  console.log(attachment
+    ? `Sent ${mediaRequest.type} to thread ${threadId}${usedReplyTo ? ` (reply_to: ${replyToId})` : ''}: ${attachment.name} (${attachment.size} bytes, file ${attachment.fileId})`
+    : `Sent to thread ${threadId}${usedReplyTo ? ` (reply_to: ${replyToId})` : ''}: ${message.substring(0, 50)}...`);
 }
 
 async function sendAsDM(to) {
-  receipts.note(await client.send(to, message));
-  console.log(`Sent to ${to}: ${message.substring(0, 50)}...`);
+  const { result } = await deliverMessage(client, { kind: 'dm', to }, outboundContent, attachment ? attachment.parts : undefined, null);
+  receipts.note(result);
+  console.log(attachment
+    ? `Sent ${mediaRequest.type} to ${to}: ${attachment.name} (${attachment.size} bytes, file ${attachment.fileId})`
+    : `Sent to ${to}: ${message.substring(0, 50)}...`);
 }
 
 try {
